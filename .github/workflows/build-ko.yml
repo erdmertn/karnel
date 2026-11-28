@@ -1,0 +1,42 @@
+name: Build KO 6.6.92
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Araçları Kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio
+
+      - name: Çekirdek ve KernelSU Kaynak Kodunu Çek
+        run: |
+          mkdir -p clang kernel-src
+          curl -L "https://googlesource.com" | tar -xz -C clang
+          git init kernel-src
+          cd kernel-src
+          git remote add origin https://googlesource.com
+          git fetch --depth=1 origin 3637f4904cf5
+          git checkout FETCH_HEAD
+          cd ..
+          git clone --depth=1 https://github.com
+
+      - name: KO Modülünü Derle
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export LOCALVERSION="-android15-8-g3637f4904cf5"
+          cd kernel-src
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          ./scripts/config --disable LOCALVERSION_AUTO
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
+          make -C . M="$GITHUB_WORKSPACE/KernelSU/kernel" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
+
+      - name: KO Dosyasını Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelsu-6.6.92-android15-8
+          path: "**/*.ko"
