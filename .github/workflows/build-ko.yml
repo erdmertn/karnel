@@ -1,4 +1,4 @@
-name: Build KO 6.6.92
+name: Build KO for 6.6.92-android15-8
 
 on:
   push:
