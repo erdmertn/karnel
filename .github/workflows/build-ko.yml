@@ -1,4 +1,4 @@
-name: Build KO Safe
+name: Build KO Final
 
 on:
   push:
@@ -13,35 +13,27 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Depoyu Klonla ve Araçları Kur
+      - name: 1. Depoyu Klonla ve Araçları Kur
         run: |
           git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@://github.com{{ github.repository }}.git" repo
-          cd repo
-          git submodule update --init --recursive || true
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio clang lld llvm
 
-      - name: 6.6.92-android15-8 Çekirdeğini Hazırla
+      - name: 2. 6.6.92-android15-8 Çekirdeğini Hazırla
         run: |
-          mkdir -p clang kernel-src
-          curl -L "https://googlesource.com" | tar -xz -C clang
-          git clone --depth=1 -b common-android15-6.6 https://googlesource.com kernel-src
-          
+          git clone --depth=1 -b android15-6.6 https://googlesource.com kernel-src
           cd kernel-src
-          # Sürüm imzasını cihazınızla birebir aynı yapar
           sed -i 's/^VERSION = .*/VERSION = 6/' Makefile
           sed -i 's/^PATCHLEVEL = .*/PATCHLEVEL = 6/' Makefile
           sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 92/' Makefile
           
-          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
           ./scripts/config --disable LOCALVERSION_AUTO
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
 
-      - name: KO Modülünü Derle ve Depoya Kaydet
+      - name: 3. KO Modülünü Derle ve Depoya Kaydet
         run: |
-          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           MOD_DIR=$(find "$GITHUB_WORKSPACE/repo" -maxdepth 3 -name "Makefile" | head -n 1 | xargs dirname)
           echo "Derlenen dizin: $MOD_DIR"
