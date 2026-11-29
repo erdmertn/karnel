@@ -1,19 +1,25 @@
-name: Build KO for 6.6.92-android15-8
+name: Build KO Zero-Action
 
 on:
   push:
+    paths-ignore:
+      - 'output/**'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Araçları Kur
+      - name: Depoyu Klonla ve Araçları Kur
         run: |
+          git clone --recursive "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@://github.com{{ github.repository }}.git" repo
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio
 
-      - name: Çekirdek ve KernelSU Kaynak Kodunu Çek
+      - name: 6.6.92-android15-8 Çekirdeğini Hazırla
         run: |
           mkdir -p clang kernel-src
           curl -L "https://googlesource.com" | tar -xz -C clang
@@ -22,21 +28,25 @@ jobs:
           git remote add origin https://googlesource.com
           git fetch --depth=1 origin 3637f4904cf5
           git checkout FETCH_HEAD
-          cd ..
-          git clone --depth=1 https://github.com
-
-      - name: KO Modülünü Derle
-        run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           export LOCALVERSION="-android15-8-g3637f4904cf5"
-          cd kernel-src
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
           ./scripts/config --disable LOCALVERSION_AUTO
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
-          make -C . M="$GITHUB_WORKSPACE/KernelSU/kernel" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
 
-      - name: KO Dosyasını Yükle
-        uses: actions/upload-artifact@v4
-        with:
-          name: kernelsu-6.6.92-android15-8
-          path: "**/*.ko"
+      - name: KO Modülünü Derle ve Depoya Kaydet
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export LOCALVERSION="-android15-8-g3637f4904cf5"
+          MOD_DIR=$(find "$GITHUB_WORKSPACE/repo" -maxdepth 3 -name "Makefile" | head -n 1 | xargs dirname)
+          echo "Derlenen dizin: $MOD_DIR"
+          make -C "$GITHUB_WORKSPACE/kernel-src" M="$MOD_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
+          
+          cd "$GITHUB_WORKSPACE/repo"
+          mkdir -p output
+          find "$MOD_DIR" -name "*.ko" -exec cp {} output/ \;
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add output/
+          git commit -m "Derlenen KO dosyasi eklendi" || exit 0
+          git push
