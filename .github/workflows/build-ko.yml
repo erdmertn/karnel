@@ -1,4 +1,4 @@
-name: Build KO Zero-Action
+name: Build KO Safe
 
 on:
   push:
@@ -15,7 +15,9 @@ jobs:
     steps:
       - name: Depoyu Klonla ve Araçları Kur
         run: |
-          git clone --recursive "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@://github.com{{ github.repository }}.git" repo
+          git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@://github.com{{ github.repository }}.git" repo
+          cd repo
+          git submodule update --init --recursive || true
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio
 
@@ -23,11 +25,14 @@ jobs:
         run: |
           mkdir -p clang kernel-src
           curl -L "https://googlesource.com" | tar -xz -C clang
-          git init kernel-src
+          git clone --depth=1 -b common-android15-6.6 https://googlesource.com kernel-src
+          
           cd kernel-src
-          git remote add origin https://googlesource.com
-          git fetch --depth=1 origin 3637f4904cf5
-          git checkout FETCH_HEAD
+          # Sürüm imzasını cihazınızla birebir aynı yapar
+          sed -i 's/^VERSION = .*/VERSION = 6/' Makefile
+          sed -i 's/^PATCHLEVEL = .*/PATCHLEVEL = 6/' Makefile
+          sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 92/' Makefile
+          
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
