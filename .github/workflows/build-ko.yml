@@ -1,4 +1,4 @@
-name: Build KO Final
+name: Build KO Clean
 
 on:
   push:
@@ -13,37 +13,46 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: 1. Depoyu Klonla ve Araçları Kur
+      - name: 1. Araclari Kur
         run: |
-          git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@://github.com{{ github.repository }}.git" repo
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio clang lld llvm
 
-      - name: 2. 6.6.92-android15-8 Çekirdeğini Hazırla
+      - name: 2. Depoyu Indir (ZIP)
         run: |
-          git clone --depth=1 -b android15-6.6 https://googlesource.com kernel-src
+          curl -L -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://github.com{{ github.repository }}/zipball" -o repo.zip
+          unzip -q repo.zip
+          mv erdmertn-* repo
+
+      - name: 3. Cekirdek Kaynagini Hazirla
+        run: |
+          BRANCH=$(git ls-remote --heads https://googlesource.com | grep -oE 'refs/heads/.*android15-6\.6[^[:space:]]*' | head -n 1 | sed 's|refs/heads/||')
+          git clone --depth=1 -b "$BRANCH" https://googlesource.com kernel-src
           cd kernel-src
           sed -i 's/^VERSION = .*/VERSION = 6/' Makefile
           sed -i 's/^PATCHLEVEL = .*/PATCHLEVEL = 6/' Makefile
           sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 92/' Makefile
-          
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
           ./scripts/config --disable LOCALVERSION_AUTO
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
 
-      - name: 3. KO Modülünü Derle ve Depoya Kaydet
+      - name: 4. KO Derle ve Release Olarak Yayinla
         run: |
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           MOD_DIR=$(find "$GITHUB_WORKSPACE/repo" -maxdepth 3 -name "Makefile" | head -n 1 | xargs dirname)
-          echo "Derlenen dizin: $MOD_DIR"
           make -C "$GITHUB_WORKSPACE/kernel-src" M="$MOD_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
           
-          cd "$GITHUB_WORKSPACE/repo"
-          mkdir -p output
-          find "$MOD_DIR" -name "*.ko" -exec cp {} output/ \;
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
-          git add output/
-          git commit -m "Derlenen KO dosyasi eklendi" || exit 0
-          git push
+          KO_FILE=$(find "$MOD_DIR" -name "*.ko" | head -n 1)
+          echo "Bulunan KO: $KO_FILE"
+          
+          # Git push yerine dogrudan Releases bolumune yukler (128 hatasi vermez)
+          REL_ID=$(curl -s -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://github.com{{ github.repository }}/releases" \
+            -d "{\"tag_name\":\"v-$(date +%s)\",\"name\":\"KO 6.6.92-android15-8\"}" | python3 -c "import sys, json; print(json.load(sys.stdin)['id'])")
+            
+          curl -s -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Content-Type: application/octet-stream" \
+            "https://github.com{{ github.repository }}/releases/$REL_ID/assets?name=android15-6.6.92.ko" \
+            --data-binary @"$KO_FILE"
