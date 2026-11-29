@@ -16,17 +16,21 @@ jobs:
       - name: 1. Araclari Kur
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio clang lld llvm
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev curl git python3 zstd cpio clang lld llvm unzip
 
       - name: 2. Depoyu Indir (ZIP)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          curl -L -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://github.com{{ github.repository }}/zipball" -o repo.zip
+          curl -fL -H "Authorization: Bearer $GH_TOKEN" "https://github.com" -o repo.zip
           unzip -q repo.zip
           mv erdmertn-* repo
 
       - name: 3. Cekirdek Kaynagini Hazirla
         run: |
           BRANCH=$(git ls-remote --heads https://googlesource.com | grep -oE 'refs/heads/.*android15-6\.6[^[:space:]]*' | head -n 1 | sed 's|refs/heads/||')
+          echo "Secilen Google dali: $BRANCH"
           git clone --depth=1 -b "$BRANCH" https://googlesource.com kernel-src
           cd kernel-src
           sed -i 's/^VERSION = .*/VERSION = 6/' Makefile
@@ -38,21 +42,24 @@ jobs:
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
 
       - name: 4. KO Derle ve Release Olarak Yayinla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           export LOCALVERSION="-android15-8-g3637f4904cf5"
           MOD_DIR=$(find "$GITHUB_WORKSPACE/repo" -maxdepth 3 -name "Makefile" | head -n 1 | xargs dirname)
+          echo "Derlenen klasor: $MOD_DIR"
           make -C "$GITHUB_WORKSPACE/kernel-src" M="$MOD_DIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
           
           KO_FILE=$(find "$MOD_DIR" -name "*.ko" | head -n 1)
           echo "Bulunan KO: $KO_FILE"
           
-          # Git push yerine dogrudan Releases bolumune yukler (128 hatasi vermez)
-          REL_ID=$(curl -s -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+          REL_ID=$(curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://github.com{{ github.repository }}/releases" \
+            "https://github.com" \
             -d "{\"tag_name\":\"v-$(date +%s)\",\"name\":\"KO 6.6.92-android15-8\"}" | python3 -c "import sys, json; print(json.load(sys.stdin)['id'])")
             
-          curl -s -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" \
             -H "Content-Type: application/octet-stream" \
-            "https://github.com{{ github.repository }}/releases/$REL_ID/assets?name=android15-6.6.92.ko" \
+            "https://github.com" \
             --data-binary @"$KO_FILE"
